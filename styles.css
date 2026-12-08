@@ -1043,8 +1043,12 @@ footer {
     }
 
     .gallery-stage {
-        aspect-ratio: 4/3;
-        min-height: 250px
+        /* A min-height combined with aspect-ratio forces a wider minimum
+           width on narrow screens (aspect-ratio's automatic min-size).
+           Set the height directly so the stage stays inside the carousel. */
+        aspect-ratio: auto;
+        height: clamp(220px, 70vw, 430px);
+        min-height: 0
     }
 
     .gallery-arrow {
