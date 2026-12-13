@@ -58,6 +58,7 @@
     const folders = [{ id: rootId, event: '', path: [], parentIds: [] }];
     const photos = [];
     const subfolders = [];
+    const foldersWithChildren = new Set();
     while (folders.length) {
       const folder = folders.shift();
       const items = await listFolder(folder.id, apiKey);
@@ -66,6 +67,7 @@
           const child = { id: item.id, event: item.name, path: [...folder.path, item.name], parentIds: [...folder.parentIds, folder.id] };
           folders.push(child);
           subfolders.push({ id: child.id, label: child.path.join(' / ') });
+          foldersWithChildren.add(folder.id);
         } else if (item.mimeType.startsWith('image/')) {
           photos.push({
             id: item.id,
@@ -78,7 +80,7 @@
         }
       });
     }
-    return { photos, folders: subfolders };
+    return { photos, folders: subfolders.filter((subfolder) => !foldersWithChildren.has(subfolder.id)) };
   };
 
   const loadPhotos = () => {
