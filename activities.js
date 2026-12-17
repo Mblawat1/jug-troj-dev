@@ -4,14 +4,7 @@ document.addEventListener('DOMContentLoaded', async () => {
   if (!tabs || !panels) return;
 
   try {
-    const fileId = '1hYYgzZEM-t9kzh6oIrL7xESHEWE7XdVF';
-    const apiKey = window.JUGGER_DRIVE_API_KEY;
-    if (!apiKey) throw new Error('Missing Google Drive API key');
-
-    const params = new URLSearchParams({ alt: 'media', key: apiKey });
-    const response = await fetch(`https://www.googleapis.com/drive/v3/files/${fileId}?${params}`);
-    if (!response.ok) throw new Error(`HTTP ${response.status}`);
-    const years = await response.json();
+    const { activities: years, logos } = await window.JUGGER_SITE_INDEX_PROMISE;
     if (!Array.isArray(years)) throw new Error('Invalid activities data');
 
     const orderedYears = [...years].sort((a, b) => Number(b.year) - Number(a.year));
@@ -91,55 +84,27 @@ document.addEventListener('DOMContentLoaded', async () => {
     });
 
     activate(0);
-    try {
-      const driveLogos = await loadDriveLogos(apiKey, allEvents);
-      panels.querySelectorAll('img[data-drive-name]').forEach((image) => {
-        const fileId = driveLogos.get(image.dataset.driveName);
-        if (fileId) {
-          image.src = `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800&key=${encodeURIComponent(apiKey)}`;
-          image.loading = 'eager';
-        } else {
-          image.remove();
+    panels.querySelectorAll('img[data-drive-name]').forEach((image) => {
+      if (!logos[image.dataset.driveName]) image.remove();
+    });
+    const loadActivePanelLogos = () => {
+      panels.querySelectorAll('.activity-year:not([hidden]) img[data-drive-name]').forEach((image) => {
+        const fileId = logos[image.dataset.driveName];
+        if (fileId && !image.src) {
+          image.loading = 'lazy';
+          image.src = `https://drive.google.com/thumbnail?id=${encodeURIComponent(fileId)}&sz=w800`;
         }
       });
-    } catch (error) {
-      console.error('Nie udało się pobrać logotypów z Google Drive:', error);
-    }
+    };
+    tabs.addEventListener('click', loadActivePanelLogos);
+    tabs.addEventListener('keydown', loadActivePanelLogos);
+    loadActivePanelLogos();
   } catch (error) {
     const errorMessage = createEmptyMessage('Nie udało się wczytać listy wydarzeń.');
     panels.append(errorMessage);
     console.error('Nie udało się wczytać activities.json:', error);
   }
 });
-
-async function loadDriveLogos(apiKey, events) {
-  const folderId = '1EAz-Ix8TmKGHKdoKy9yXZB045vZyjXot';
-  const requiredNames = [...new Set(events
-    .map((event) => event.image?.split('/').pop().toLowerCase())
-    .filter(Boolean))];
-  if (!requiredNames.length) return new Map();
-
-  const nameQuery = requiredNames
-    .map((name) => `name = '${name.replace(/\\/g, '\\\\').replace(/'/g, "\\'")}'`)
-    .join(' or ');
-  const params = new URLSearchParams({
-    q: `'${folderId}' in parents and trashed = false and (${nameQuery})`,
-    fields: 'files(id,name,mimeType)',
-    pageSize: String(requiredNames.length),
-    supportsAllDrives: 'true',
-    includeItemsFromAllDrives: 'true',
-    key: apiKey
-  });
-  const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`);
-  if (!response.ok) {
-    const body = await response.json().catch(() => null);
-    throw new Error(`Drive logos HTTP ${response.status}: ${body?.error?.message || response.statusText}`);
-  }
-  const { files = [] } = await response.json();
-  return new Map(files
-    .filter((file) => file.mimeType?.startsWith('image/'))
-    .map((file) => [file.name.toLowerCase(), file.id]));
-}
 
 function createList(events) {
   const list = document.createElement('ul');
@@ -164,7 +129,7 @@ function createActivityItem(event) {
     const image = document.createElement('img');
     image.dataset.driveName = fileName;
     image.alt = event.imageAlt || '';
-    image.loading = 'eager';
+    image.loading = 'lazy';
     item.append(image);
   }
 
