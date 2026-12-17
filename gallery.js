@@ -1,5 +1,4 @@
 (() => {
-  const apiKey = window.JUGGER_DRIVE_API_KEY;
   const gallery = document.querySelector('[data-gallery]');
   if (!gallery) return;
 
@@ -19,77 +18,12 @@
   let pointerStart = null;
   let firstPhotoLoaded = false;
 
-  const listFolder = async (folderId, apiKey) => {
-    const files = [];
-    let pageToken;
-    do {
-      const params = new URLSearchParams({
-        q: `'${folderId}' in parents and trashed = false`,
-        fields: 'nextPageToken,files(id,name,mimeType,modifiedTime)',
-        pageSize: '1000',
-        supportsAllDrives: 'true',
-        includeItemsFromAllDrives: 'true',
-        key: apiKey
-      });
-      if (pageToken) params.set('pageToken', pageToken);
-
-      let result;
-      for (let attempt = 0; attempt < 3; attempt += 1) {
-        const response = await fetch(`https://www.googleapis.com/drive/v3/files?${params}`);
-        result = await response.json().catch(() => null);
-        if (response.ok) break;
-
-        const apiError = result?.error;
-        const reason = apiError?.errors?.[0]?.reason;
-        const retryable = response.status === 429 || response.status === 503
-          || reason === 'rateLimitExceeded' || reason === 'userRateLimitExceeded';
-        const message = `Drive API ${response.status}${reason ? ` ${reason}` : ''}: ${apiError?.message || 'Unknown error'}`;
-        if (!retryable || attempt === 2) throw new Error(message);
-        await new Promise((resolve) => setTimeout(resolve, 1000 * (2 ** attempt) + Math.random() * 500));
-      }
-      files.push(...(result.files || []));
-      pageToken = result.nextPageToken;
-    } while (pageToken);
-    return files;
-  };
-
-  const loadDrivePhotos = async (apiKey) => {
-    const rootId = '1wmSbw2Klg-AmOL0kczy5q4SszjVMmaQB';
-    const folders = [{ id: rootId, event: '', path: [], parentIds: [] }];
-    const photos = [];
-    const subfolders = [];
-    const foldersWithChildren = new Set();
-    while (folders.length) {
-      const folder = folders.shift();
-      const items = await listFolder(folder.id, apiKey);
-      items.forEach((item) => {
-        if (item.mimeType === 'application/vnd.google-apps.folder') {
-          const child = { id: item.id, event: item.name, path: [...folder.path, item.name], parentIds: [...folder.parentIds, folder.id] };
-          folders.push(child);
-          subfolders.push({ id: child.id, label: child.path.join(' / ') });
-          foldersWithChildren.add(folder.id);
-        } else if (item.mimeType.startsWith('image/')) {
-          photos.push({
-            id: item.id,
-            modifiedTime: item.modifiedTime,
-            src: `https://drive.google.com/thumbnail?id=${encodeURIComponent(item.id)}&sz=w1400&key=${encodeURIComponent(apiKey)}`,
-            alt: `Zdjęcie: ${item.name}`,
-            event: folder.event || item.name,
-            folderIds: [...folder.parentIds, folder.id]
-          });
-        }
-      });
-    }
-    return { photos, folders: subfolders.filter((subfolder) => !foldersWithChildren.has(subfolder.id)) };
-  };
-
-  const loadPhotos = () => {
-    if (apiKey) return loadDrivePhotos(apiKey);
-    return fetch('images/gallery/photos.json').then((response) => {
-      if (!response.ok) throw new Error('Photo manifest could not be loaded');
-      return response.json().then((photos) => ({ photos, folders: [] }));
+  window.JUGGER_SITE_INDEX_PROMISE ||= fetch('data/site-index.json')
+    .then((response) => {
+      if (!response.ok) throw new Error(`Site index HTTP ${response.status}`);
+      return response.json();
     });
-  };
+  const loadPhotos = () => window.JUGGER_SITE_INDEX_PROMISE;
 
   const shuffle = (items) => {
     for (let index = items.length - 1; index > 0; index -= 1) {
@@ -188,8 +122,12 @@
   folderSelect.addEventListener('change', selectFolder);
 
   loadPhotos()
-    .then(({ photos: items, folders }) => {
-      allPhotos = items;
+    .then(({ gallery: items, folders }) => {
+      allPhotos = items.map((photo) => ({
+        ...photo,
+        src: `https://drive.google.com/thumbnail?id=${encodeURIComponent(photo.id)}&sz=w1400`,
+        alt: `Zdjecie: ${photo.name}`
+      }));
       folders.forEach((folder) => {
         const option = document.createElement('option');
         option.value = folder.id;
